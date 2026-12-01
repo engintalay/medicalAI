@@ -2141,8 +2141,8 @@
                 'Yerel 27B modellerde 180 saniye önerilir.', '180') +
             '</div>' +
             checkboxInput(configs, 'llm_thinking', 'llm-thinking',
-                'Thinking / reasoning açık',
-                'Kapalıyken Gemma/llama.cpp isteklerine enable_thinking=false ve reasoning_effort=none gönderilir.') +
+                'Hastalar düşünce sürecini görebilsin',
+                'Kapalıyken tüm sohbet isteklerinde reasoning kapatılır ve hasta panelindeki "Düşünce sürecini göster" seçeneği gizlenir. Açıkken seçenek her istekte hasta tarafından açılıp kapatılabilir (varsayılan kapalı).') +
             '</div></div>' +
             '<div class="card"><div class="card-head"><div class="card-title">Vision LLM · Gelişmiş</div></div>' +
             '<div class="form-grid">' +

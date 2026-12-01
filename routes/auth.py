@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse as _FastJSONResponse
 from pydantic import BaseModel
 
 from config.auth_service import auth_service
+from config.loader import get_config_loader
 
 
 class JSONResponse(_FastJSONResponse):
@@ -163,7 +164,12 @@ async def get_my_profile(user: dict = Depends(require_patient)):
             status_code=404,
             content={"success": False, "error": "Kullanıcı bulunamadı"},
         )
-    return JSONResponse(status_code=200, content={"success": True, "data": profile})
+    thinking_allowed = str(
+        get_config_loader().get("llm_thinking", "false") or "false"
+    ).strip().lower() == "true"
+    return JSONResponse(status_code=200, content={
+        "success": True, "data": profile, "thinking_allowed": thinking_allowed,
+    })
 
 
 @router.put("/api/user/me", summary="Hasta Profil Güncelle")

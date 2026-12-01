@@ -342,7 +342,7 @@ sudo systemctl status medical-ai
   `/api/user/metrics` (GET filtreli, POST, PUT, DELETE),
   `/api/uploads`, `/api/upload`, `/api/uploads/{id}/file`, `/api/uploads/{id}/extract`, `/api/rag/ingest|add-document`, `/api/rag/upload`,
   `/api/rag/import-url`, `/api/rag/drug-search`, `/api/rag/documents` (GET, PATCH public/private, DELETE),
-  `/api/chat` (opsiyonel dosya),
+  `/api/chat` (opsiyonel dosya, `show_thinking` varsayılan `false`; yanıtta `thinking`),
   `/api/conversations` (arama + arşiv durumu), `/api/conversations/{id}`,
   `/api/conversations/{id}/archive`, `/api/reminders`, `/api/notifications`,
   `/api/user/notification-preferences`, `/api/research` (admin token).
@@ -409,7 +409,7 @@ python -m pytest tests -q          # tüm sözleşme/regresyon testleri
 ## 6. Test
 
 - `tests/` altında parça başına test dosyaları ve ortak `conftest.py` (sahte OpenAI sunucusu).
-- Kabul/regresyon: 114 test (alias'lar, secret maskeleme, guardrail, CSV/PDF, RAG cache,
+- Kabul/regresyon: 119 test (alias'lar, secret maskeleme, guardrail, CSV/PDF, RAG cache,
   LLM anahtarının kaydedilmemesi, logout kara listesi, ekran rotaları, admin RAG CRUD,
   admin kullanıcı oluşturma ve aktiflik yönetimi, **kullanıcı silme + bağlı veri temizliği**, katı Jinja şablonuyla sohbet uyumu,
   LLM token/timeout ayarları, sohbet dosya ekleme ve otomatik ölçüm çıkarma,
@@ -445,7 +445,7 @@ API'lerin yanında kullanıcıya açık ekranlar da tamamlandı. Tüm sayfalar c
 | Adres | Ekran |
 |-------|-------|
 | `/patient` | Dashboard: profil özeti, kilo grafiği, son metrikler, hatırlatmalar, CSV/PDF indirme |
-| `/patient/chat` | RAG sohbeti, **sohbet arama**, arşivleme/geri yükleme/silme, konuşma geçmişi, **görsel/PDF ekleme + vision okuma + otomatik ölçüm kaydı**, kaynak göstergeleri |
+| `/patient/chat` | RAG sohbeti (ölçüm sorularında son 30 gün ölçüm özeti; ilaç kaynakları yalnızca ilaç adı geçince), **"Düşünce sürecini göster"** (varsayılan kapalı, admin izni gerekir), **sohbet arama**, arşivleme/geri yükleme/silme, konuşma geçmişi, **görsel/PDF ekleme + vision okuma + otomatik ölçüm kaydı**, kaynak göstergeleri |
 | `/patient/metrics` | Admin tanımlı **combobox’tan metrik seçimi**, ölçüm tarihi girişi, **düzenleme**, **seçili metriklerde tek grafik + tarih aralığı**, arama, kategori filtresi, çoklu seçim/toplu silme |
 | `/patient/uploads` | Dosya yükleme (sürükle-bırak), **görsel/PDF önizleme**, kalıcı metin çıkarma sonuçları, çoklu seçim/toplu silme |
 | `/patient/reminders` | Hatırlatma CRUD ve bildirim tercihleri |

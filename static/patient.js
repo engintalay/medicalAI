@@ -22,7 +22,7 @@
         user: readUser(),
         page: 'dashboard',
         authMode: 'login',
-        chat: { conversations: [], activeId: null, messages: [], upload: null },
+        chat: { conversations: [], activeId: null, messages: [], upload: null, thinkingAllowed: false },
         metrics: {
             items: [], query: '', category: '', selected: new Set(), editingId: null,
             chartNames: new Set(), chartStart: '', chartEnd: '', chartData: [],
@@ -837,8 +837,12 @@
                           esc(formatNumber(item.value, 2)) + ' ' + esc(item.unit || '') + '</span>';
                   }).join('') + '</div>'
                 : '';
+            const thinking = msg.thinking
+                ? '<details class="msg-thinking"><summary>Düşünce süreci</summary>' +
+                  '<div class="msg-thinking-body">' + esc(msg.thinking) + '</div></details>'
+                : '';
             return '<div class="msg ' + esc(msg.role) + '">' + esc(msg.content) +
-                attachment + metrics +
+                attachment + metrics + thinking +
                 (sources ? '<div class="msg-sources">' + sources + '</div>' : '') + '</div>';
         }).join('');
         box.scrollTop = box.scrollHeight;
@@ -868,6 +872,16 @@
         state.chat.activeId = null;
         state.chat.messages = [];
         state.chat.upload = null;
+        try {
+            const me = await api('/api/user/me');
+            state.chat.thinkingAllowed = !!me.thinking_allowed;
+        } catch (error) {
+            if (error instanceof AuthError) return;
+            state.chat.thinkingAllowed = false;
+        }
+        const thinkingToggle = state.chat.thinkingAllowed
+            ? '<label class="thinking-toggle" title="Modelin ara düşünce adımlarını cevabın altında göster"><input type="checkbox" id="chatThinking"> Düşünce sürecini göster</label>'
+            : '';
 
         contentArea.innerHTML =
             '<div class="page-head"><h2 class="page-title">Sağlık Sohbeti</h2>' +
@@ -890,6 +904,7 @@
             '<form class="chat-composer" data-form="chat" id="chatForm">' +
             '<input type="file" id="chatFile" class="hidden" accept="image/jpeg,image/png,image/webp,application/pdf,text/plain">' +
             '<button type="button" class="btn btn-secondary" id="chatAttachBtn" title="Dosya ekle ve otomatik analiz et">📎</button>' +
+            thinkingToggle +
             '<textarea id="chatInput" name="message" placeholder="Mesaj yazın veya ölçüm resmi ekleyin... (Enter: gönder)"></textarea>' +
             '<button type="submit" class="btn btn-primary" id="chatSendBtn">Gönder</button>' +
             '</form></div></div>';
@@ -1092,6 +1107,8 @@
         if (button) button.disabled = true;
         try {
             const payload = { message: message };
+            const thinkingBox = document.getElementById('chatThinking');
+            payload.show_thinking = !!(thinkingBox && thinkingBox.checked);
             if (state.chat.activeId !== null) payload.conversation_id = state.chat.activeId;
             if (attachment && attachment.id !== null) payload.upload_id = attachment.id;
             const response = await api('/api/chat', {
@@ -1105,6 +1122,7 @@
             state.chat.messages.push({
                 role: 'assistant',
                 content: data.answer || '',
+                thinking: data.thinking || '',
                 sources: data.sources || [],
                 recorded_metrics: data.recorded_metrics || []
             });

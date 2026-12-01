@@ -146,9 +146,9 @@ def test_slow_llm_does_not_block_other_requests(client, patient_headers, monkeyp
     def slow_llm(messages, settings):
         started.set()
         release.wait(5)
-        return "Test yanıtı"
+        return "Test yanıtı", ""
 
-    monkeypatch.setattr("routes.chat._call_llm", slow_llm)
+    monkeypatch.setattr("routes.chat._call_llm_parts", slow_llm)
 
     def run_chat():
         result["response"] = client.post("/api/chat", headers=patient_headers, json={

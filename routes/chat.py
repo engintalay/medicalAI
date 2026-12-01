@@ -61,6 +61,7 @@ class ChatRequest(BaseModel):
     conversation_id: int | None = None
     upload_id: int | None = None
     save_metrics: bool = True
+    show_thinking: bool = False
 
 
 def _sanitize(text: str, api_key: str) -> str:
@@ -94,18 +95,24 @@ def _llm_settings() -> dict:
         timeout = float(_config.get("llm_timeout", "180") or 180)
     except (TypeError, ValueError):
         timeout = 180
-    thinking = str(_config.get("llm_thinking", "false") or "false").strip().lower() == "true"
+    thinking_allowed = str(_config.get("llm_thinking", "false") or "false").strip().lower() == "true"
     return {
         "provider": provider, "model": model, "api_key": api_key,
         "base_url": base_url + "/chat/completions",
         "max_tokens": max(16, min(max_tokens, 4096)),
         "timeout": max(15, min(timeout, 600)),
-        "thinking": thinking,
+        "thinking": False,
+        "thinking_allowed": thinking_allowed,
     }
 
 
 def _call_llm(messages: list, settings: dict) -> str:
     """Ana LLM'e chat/completions isteği atar; cevap metnini döner."""
+    return _call_llm_parts(messages, settings)[0]
+
+
+def _call_llm_parts(messages: list, settings: dict) -> tuple:
+    """Cevap metnini ve (yalnızca düşünce açıksa) düşünce içeriğini döner."""
     headers = dict(HTTP_HEADERS)
     headers["Content-Type"] = "application/json"
     if settings["api_key"] and settings["provider"] != "ollama":
@@ -160,23 +167,106 @@ def _call_llm(messages: list, settings: dict) -> str:
     first = choices[0] if isinstance(choices[0], dict) else {}
     message = first.get("message") or {}
     content = message.get("content") or first.get("text") or ""
-    if not content:
-        content = message.get("reasoning_content") or first.get("reasoning_content") or ""
+    reasoning = message.get("reasoning_content") or first.get("reasoning_content") or ""
     if isinstance(content, list):
         content = "\n".join(
             str(part.get("text") or "") if isinstance(part, dict) else str(part)
             for part in content
         )
+    inline_thinking = re.findall(r"<think>(.*?)</think>", str(content), flags=re.S | re.I)
     content = re.sub(r"<think>.*?</think>", "", str(content), flags=re.S | re.I).strip()
+    used_reasoning = False
+    if not content:
+        content = str(reasoning or "").strip()
+        used_reasoning = bool(content)
     if not content:
         raise ValueError("LLM boş metin döndürdü.")
+    thinking = ""
+    if settings.get("thinking", False) and not used_reasoning:
+        parts = [str(item).strip() for item in inline_thinking if str(item).strip()]
+        if str(reasoning or "").strip():
+            parts.append(str(reasoning).strip())
+        thinking = "\n\n".join(parts)
     _debug("llm_parsed", model=settings["model"], chars=len(content),
            elapsed=round(time.monotonic() - started, 3),
-           used_reasoning=not bool((message.get("content") or "").strip()))
-    return content
+           used_reasoning=used_reasoning, thinking_chars=len(thinking))
+    return content, thinking
 
 
-def _build_messages(query: str, sources: list, history: list) -> list:
+METRIC_QUERY_WORDS = (
+    "tansiyon", "kan basın", "sistolik", "diyastolik", "nabız", "ölçüm",
+    "kilo", "verilerim", "verileri", "analiz", "trend",
+)
+BLOOD_PRESSURE_WORDS = ("tansiyon", "kan basın", "sistolik", "diyastolik")
+METRIC_LABELS = {"sistolik": "Sistolik", "diyastolik": "Diyastolik", "nabız": "Nabız", "weight": "Kilo"}
+METRIC_WINDOW_DAYS = 30
+METRIC_ROWS_LIMIT = 200
+SOURCE_CHUNK_LIMIT = 2
+
+
+def _is_metric_query(text: str) -> bool:
+    lowered = (text or "").lower()
+    return any(word in lowered for word in METRIC_QUERY_WORDS)
+
+
+def _metrics_summary(conn, user_id: int, text: str) -> str:
+    """Son 30 günün ölçüm özetini (sayılar Python'da hesaplanır) döner."""
+    lowered = (text or "").lower()
+    bp_only = any(word in lowered for word in BLOOD_PRESSURE_WORDS)
+    sql = (
+        "SELECT metric_name, value, unit, recorded_at FROM health_metrics "
+        "WHERE user_id = %s AND recorded_at >= NOW() - (%s * INTERVAL '1 day')"
+    )
+    params = [user_id, METRIC_WINDOW_DAYS]
+    if bp_only:
+        sql += " AND metric_name IN ('sistolik', 'diyastolik')"
+    sql += " ORDER BY recorded_at DESC LIMIT %s"
+    params.append(METRIC_ROWS_LIMIT)
+    with conn.cursor() as cur:
+        cur.execute(sql, params)
+        rows = cur.fetchall()
+    if not rows:
+        return f"Son {METRIC_WINDOW_DAYS} günde kayıtlı ölçüm yok."
+
+    groups = {}
+    for name, value, unit, recorded_at in rows:
+        groups.setdefault(str(name), []).append((float(value), unit or "", recorded_at))
+    lines = []
+    for name, items in groups.items():
+        values = [value for value, _, _ in items]
+        last_value, unit, last_at = items[0]
+        recent = ", ".join(
+            f"{value:g} ({at:%d.%m.%Y %H:%M})" for value, _, at in items[:10]
+        )
+        lines.append(
+            f"- {METRIC_LABELS.get(name, name)}: son değer {last_value:g} {unit} "
+            f"({last_at:%d.%m.%Y %H:%M}); {len(values)} kayıt, ortalama {sum(values) / len(values):.1f}, "
+            f"en düşük {min(values):g}, en yüksek {max(values):g}. "
+            f"Son kayıtlar (yeniden eskiye): {recent}"
+        )
+    return "\n".join(lines)
+
+
+def _filter_sources(sources: list, text: str) -> list:
+    """İlaç prospektüsleri yalnızca soruda ilaç adı geçtiğinde ve kaynak başına sınırlı dahil edilir."""
+    lowered = (text or "").lower()
+    kept = []
+    per_source = {}
+    for item in sources:
+        source = str(item.get("source") or "")
+        if rag.is_shared_source(source):
+            drug = source.split(":", 1)[1].split("-")[0].strip().lower() if ":" in source else ""
+            if not drug or drug not in lowered:
+                continue
+        count = per_source.get(source, 0)
+        if count >= SOURCE_CHUNK_LIMIT:
+            continue
+        per_source[source] = count + 1
+        kept.append(item)
+    return kept
+
+
+def _build_messages(query: str, sources: list, history: list, metrics: str = "") -> list:
     if sources:
         context = "\n\n".join(
             f"[{idx + 1}] kaynak={item['source']} (skor {item['score']}):\n{item['content']}"
@@ -188,6 +278,13 @@ def _build_messages(query: str, sources: list, history: list) -> list:
     # ve user/assistant sırasını zorunlu kılar. Tüm sistem bağlamını tek mesaja
     # indirgeyip geçmişi normalleştiriyoruz; aksi halde sunucu 400 döner.
     system_content = SYSTEM_PROMPT + "\n\nRAG KAYITLARI:\n" + context
+    if metrics:
+        system_content += (
+            "\n\nKULLANICININ ÖLÇÜMLERİ:\n" + metrics +
+            "\n\nÖlçüm yorumlarında yalnızca yukarıdaki sayıları kullan. Normal/yüksek "
+            "sınırı veya tedavi önerisi RAG kayıtlarında açıkça yazmıyorsa verme; "
+            "doktora danışmayı öner."
+        )
     history_messages = []
     for row in history:
         role = str(row[0] or '').strip().lower()
@@ -380,11 +477,16 @@ async def chat(body: ChatRequest, user: dict = Depends(require_patient)):
         sources = await asyncio.to_thread(
             rag.search, conn, user_id, retrieval_query, top_k=top_k, threshold=0.25
         )
+        sources = _filter_sources(sources, retrieval_query)
+        metrics_block = ""
+        if _is_metric_query(retrieval_query):
+            metrics_block = _metrics_summary(conn, user_id, retrieval_query)
+        settings["thinking"] = bool(body.show_thinking and settings.get("thinking_allowed"))
         stage = "llm"
-        _debug("rag_done", sources=len(sources))
-        _debug("llm_start", model=settings["model"])
-        answer = await asyncio.to_thread(
-            _call_llm, _build_messages(prompt_query, sources, history), settings
+        _debug("rag_done", sources=len(sources), metrics=bool(metrics_block))
+        _debug("llm_start", model=settings["model"], thinking=settings["thinking"])
+        answer, thinking = await asyncio.to_thread(
+            _call_llm_parts, _build_messages(prompt_query, sources, history, metrics_block), settings
         )
         if GUARDRAIL not in answer:
             answer = answer.rstrip() + "\n\n" + GUARDRAIL
@@ -412,6 +514,7 @@ async def chat(body: ChatRequest, user: dict = Depends(require_patient)):
             "success": True,
             "data": {
                 "answer": answer,
+                "thinking": thinking,
                 "sources": [
                     {"source": item["source"], "score": item["score"]}
                     for item in sources
