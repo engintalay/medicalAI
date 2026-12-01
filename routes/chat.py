@@ -201,6 +201,7 @@ BLOOD_PRESSURE_WORDS = ("tansiyon", "kan basın", "sistolik", "diyastolik")
 METRIC_LABELS = {"sistolik": "Sistolik", "diyastolik": "Diyastolik", "nabız": "Nabız", "weight": "Kilo"}
 METRIC_WINDOW_DAYS = 30
 METRIC_ROWS_LIMIT = 200
+METRIC_RECENT_LIMIT = 5
 SOURCE_CHUNK_LIMIT = 2
 
 
@@ -235,14 +236,11 @@ def _metrics_summary(conn, user_id: int, text: str) -> str:
     for name, items in groups.items():
         values = [value for value, _, _ in items]
         last_value, unit, last_at = items[0]
-        recent = ", ".join(
-            f"{value:g} ({at:%d.%m.%Y %H:%M})" for value, _, at in items[:10]
-        )
+        recent = ", ".join(f"{value:g}" for value, _, _ in items[:METRIC_RECENT_LIMIT])
         lines.append(
-            f"- {METRIC_LABELS.get(name, name)}: son değer {last_value:g} {unit} "
-            f"({last_at:%d.%m.%Y %H:%M}); {len(values)} kayıt, ortalama {sum(values) / len(values):.1f}, "
-            f"en düşük {min(values):g}, en yüksek {max(values):g}. "
-            f"Son kayıtlar (yeniden eskiye): {recent}"
+            f"- {METRIC_LABELS.get(name, name)}: son {last_value:g} {unit} "
+            f"({last_at:%d.%m.%Y %H:%M}), {len(values)} kayıt, ortalama {sum(values) / len(values):.0f}; "
+            f"son kayıtlar: {recent}"
         )
     return "\n".join(lines)
 
@@ -281,9 +279,11 @@ def _build_messages(query: str, sources: list, history: list, metrics: str = "")
     if metrics:
         system_content += (
             "\n\nKULLANICININ ÖLÇÜMLERİ:\n" + metrics +
-            "\n\nÖlçüm yorumlarında yalnızca yukarıdaki sayıları kullan. Normal/yüksek "
-            "sınırı veya tedavi önerisi RAG kayıtlarında açıkça yazmıyorsa verme; "
-            "doktora danışmayı öner."
+            "\n\nÖlçüm yorumlarında yalnızca yukarıdaki sayıları kullan. RAG kayıtlarında "
+            "açıkça yazmıyorsa 'normal', 'yüksek', 'düşük' gibi değerlendirme ifadeleri "
+            "ve normal/yüksek sınırlarına göre yorum yapma; tedavi önerisi verme. "
+            "Cevabı en fazla 4 kısa madde ile yaz: son değerler, genel yön, "
+            "kayıtlarda belirtilmeyen konuda doktora danışma notu. Ölçüm sayılarını tekrar etme."
         )
     history_messages = []
     for row in history:
