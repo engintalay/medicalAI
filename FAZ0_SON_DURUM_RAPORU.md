@@ -347,7 +347,7 @@ sudo systemctl status medical-ai
   `/api/conversations/{id}/archive`, `/api/reminders`, `/api/notifications`,
   `/api/user/notification-preferences`, `/api/research` (admin token).
 - Admin: `/admin/api/auth/login`, `/admin/api/config`, `/admin/api/llm/*`,
-  `/admin/api/users` (GET list, POST create, PATCH status), `/admin/api/monitoring`, `/admin/api/uploads/stats`,
+  `/admin/api/users` (GET list, POST create, PUT edit, PATCH status, DELETE user + bağlı veriler), `/admin/api/monitoring`, `/admin/api/uploads/stats`,
   `/admin/api/health/*`, `/admin/api/health/metric-definitions`, `/admin/api/research`, `/admin/api/rag/documents`,
   `/admin/api/rag/ingest`, `/admin/api/rag/upload`, `/admin/api/rag/import-url`,
   `/admin/api/rag/drug-search`, `/admin/api/rag/document-content`,
@@ -409,9 +409,9 @@ python -m pytest tests -q          # tüm sözleşme/regresyon testleri
 ## 6. Test
 
 - `tests/` altında parça başına test dosyaları ve ortak `conftest.py` (sahte OpenAI sunucusu).
-- Kabul/regresyon: 111 test (alias'lar, secret maskeleme, guardrail, CSV/PDF, RAG cache,
+- Kabul/regresyon: 114 test (alias'lar, secret maskeleme, guardrail, CSV/PDF, RAG cache,
   LLM anahtarının kaydedilmemesi, logout kara listesi, ekran rotaları, admin RAG CRUD,
-  admin kullanıcı oluşturma ve aktiflik yönetimi, katı Jinja şablonuyla sohbet uyumu,
+  admin kullanıcı oluşturma ve aktiflik yönetimi, **kullanıcı silme + bağlı veri temizliği**, katı Jinja şablonuyla sohbet uyumu,
   LLM token/timeout ayarları, sohbet dosya ekleme ve otomatik ölçüm çıkarma,
   hasta metriği silme ve sahiplik kontrolü, yavaş LLM sırasında paralel istekler,
   ölçüm tarihi ve sistem giriş zamanının ayrı saklanması, RAG PDF/TXT yükleme,
@@ -434,7 +434,7 @@ API'lerin yanında kullanıcıya açık ekranlar da tamamlandı. Tüm sayfalar c
 | `/admin/monitoring` | Sistem izleme |
 | `/admin/config` | Sistem config (hot reload) |
 | `/admin/llm` | LLM ayarları: Temel + **Advanced** (token, timeout, RAG ve dosya sınırları) |
-| `/admin/users` | Kullanıcı listesi + **yeni kullanıcı oluşturma**, **kullanıcı düzenleme** (e-posta/ad/rol/şifre/aktiflik), aktif/pasif |
+| `/admin/users` | Kullanıcı listesi + **yeni kullanıcı oluşturma**, **kullanıcı düzenleme** (e-posta/ad/rol/şifre/aktiflik), aktif/pasif, **kalıcı silme** (bağlı metrik, dosya, sohbet, hatırlatma ve RAG verileriyle birlikte) |
 | `/admin/storage` | Disk kullanımı |
 | `/admin/health` | Kullanıcı metriklerini görüntüleme/**düzenleme**/ekleme/silme + **metrik tanımı kataloğu yönetimi ve isim düzenleme** |
 | `/admin/db-config` | PostgreSQL / Redis ayarları ve bağlantı testi |

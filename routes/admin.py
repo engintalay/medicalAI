@@ -902,6 +902,35 @@ async def update_user_status(user_id: int, request: Request):
     })
 
 
+@admin_router.delete("/users/{user_id}", summary="Kullanıcıyı ve Bağlı Verilerini Sil")
+async def delete_user(user_id: int, request: Request):
+    """Kullanıcıyı, metriklerini, sohbetlerini, dosyalarını ve RAG
+    kayıtlarını kalıcı olarak siler. Kendi hesabı ve son aktif admin korunur."""
+    header = request.headers.get('Authorization', '')
+    actor = {}
+    if header.startswith('Bearer '):
+        actor = auth_service.verify_token(header[7:], role='admin').get('user') or {}
+
+    try:
+        result = auth_service.admin_delete_user(
+            user_id, actor.get('user_id')
+        )
+    except Exception as exc:
+        return JSONResponse(status_code=503, content={
+            'success': False, 'error': f'Kullanıcı silinemedi: {exc}'
+        })
+
+    if not result.get('success'):
+        return JSONResponse(status_code=400, content={
+            'success': False, 'error': result.get('message', 'Kullanıcı silinemedi')
+        })
+    return JSONResponse(status_code=200, content={
+        'success': True,
+        'message': result.get('message'),
+        'data': result.get('data'),
+    })
+
+
 # --- 4. MONITORING ENDPOINTS ---
 
 @admin_router.get("/monitoring", summary="Sistem İzleme")

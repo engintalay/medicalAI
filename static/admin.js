@@ -415,6 +415,15 @@
                 return;
             }
 
+            const userDeleteBtn = event.target.closest('[data-user-delete]');
+            if (userDeleteBtn) {
+                deleteAdminUser(
+                    Number(userDeleteBtn.getAttribute('data-user-delete')),
+                    userDeleteBtn.getAttribute('data-user-email') || ''
+                );
+                return;
+            }
+
             const definitionEdit = event.target.closest('[data-definition-edit]');
             if (definitionEdit) {
                 editMetricDefinition(Number(definitionEdit.getAttribute('data-definition-edit')));
@@ -927,6 +936,31 @@
         }
     }
 
+    async function deleteAdminUser(userId, email) {
+        const label = email ? '"' + email + '"' : '#' + userId;
+        const ok = await MedicalDialog.confirm(
+            label + ' kullanıcısı kalıcı olarak silinsin mi? ' +
+            'Kullanıcının sağlık ölçümleri, sohbetleri, hatırlatmaları, ' +
+            'yüklediği dosyalar ve RAG kayıtları da silinir. Bu işlem geri alınamaz.',
+            { title: 'Kullanıcıyı sil', confirmText: 'Kalıcı sil', cancelText: 'Vazgeç' }
+        );
+        if (!ok) return;
+        try {
+            const response = await api('/users/' + encodeURIComponent(userId), { method: 'DELETE' });
+            const deleted = (response.data && response.data.deleted) || {};
+            showToast(
+                'Kullanıcı silindi. RAG: ' + formatNumber(deleted.rag_documents || 0) +
+                ' · Dosya: ' + formatNumber(deleted.files || 0) + ' · Oturum: ' +
+                formatNumber(deleted.sessions || 0),
+                'success'
+            );
+            await navigate('/admin/users', { push: false });
+        } catch (error) {
+            if (error instanceof AuthError) return;
+            showToast(error.message, 'error');
+        }
+    }
+
     async function loadUsers(page) {
         const container = document.getElementById('usersTable');
         if (!container) return;
@@ -974,7 +1008,9 @@
                       (user.is_active ? 'btn-danger' : 'btn-secondary') +
                       '" data-user-toggle="' + user.user_id + '" data-user-active="' +
                       (user.is_active ? 'false' : 'true') + '">' +
-                      (user.is_active ? 'Pasife al' : 'Aktifleştir') + '</button>') +
+                      (user.is_active ? 'Pasife al' : 'Aktifleştir') + '</button>' +
+                      '<button type="button" class="btn btn-danger btn-sm" data-user-delete="' + user.user_id + '" ' +
+                      'data-user-email="' + esc(user.email) + '">Sil</button>') +
                 '</td></tr>';
         }).join('');
 

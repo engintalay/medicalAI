@@ -3,9 +3,11 @@
 import jwt
 import bcrypt
 import os
+import shutil
 import time
 import redis
 from datetime import timedelta, datetime
+from pathlib import Path
 from typing import Dict, Any, Optional
 from config.loader import get_config_loader
 import psycopg2
@@ -539,6 +541,114 @@ class AuthService:
         finally:
             cur.close()
             conn.close()
+
+    def admin_delete_user(self, user_id: int, actor_user_id: Optional[int] = None):
+        """Kullanıcıyı ve tüm bağlı verilerini kalıcı olarak siler.
+
+        - health_metrics, uploads, conversations, reminders ve bildirim
+          tercihleri FK CASCADE ile silinir.
+        - rag_documents FK'si SET NULL olduğu için kullanıcının parçaları
+          ayrıca silinir (sahipsiz public kayıt oluşmaz).
+        - Dosya sistemi: uploads/<user_id>/ dizini kaldırılır.
+        - Redis: kullanıcının açık oturumları iptal edilir.
+        - Kendi hesabı ve son aktif admin silinemez.
+        """
+        fail = lambda message: {'success': False, 'message': message, 'user': None}
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError):
+            return fail('Geçersiz kullanıcı')
+
+        conn = psycopg2.connect(
+            host=self._config.get('db_host', 'localhost'),
+            port=int(self._config.get('db_port', '5432')),
+            dbname=self._config.get('db_name', 'medical_ai'),
+            user=self._config.get('db_user', 'medical_user'),
+            password=self._config.get('db_password', '')
+        )
+        cur = conn.cursor()
+        counts = {'rag_documents': 0, 'uploads': 0}
+        user = None
+        try:
+            cur.execute(
+                "SELECT user_id, email, full_name, role, is_active, created_at, last_login "
+                "FROM users WHERE user_id = %s",
+                (user_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return fail('Kullanıcı bulunamadı')
+            user = self._shape_user(row)
+
+            if actor_user_id is not None and user_id == int(actor_user_id):
+                return fail('Kendi hesabınızı silemezsiniz')
+            if user['role'] == 'admin' and user['is_active']:
+                cur.execute(
+                    "SELECT COUNT(*) FROM users "
+                    "WHERE role = 'admin' AND is_active = TRUE AND user_id <> %s",
+                    (user_id,),
+                )
+                if int(cur.fetchone()[0] or 0) == 0:
+                    return fail('Son aktif admin silinemez')
+
+            cur.execute("SELECT COUNT(*) FROM user_uploads WHERE user_id = %s", (user_id,))
+            counts['uploads'] = int(cur.fetchone()[0] or 0)
+            cur.execute("SELECT COUNT(*) FROM rag_documents WHERE user_id = %s", (user_id,))
+            counts['rag_documents'] = int(cur.fetchone()[0] or 0)
+
+            cur.execute("DELETE FROM rag_documents WHERE user_id = %s", (user_id,))
+            cur.execute("DELETE FROM users WHERE user_id = %s", (user_id,))
+            conn.commit()
+        except Exception as exc:
+            conn.rollback()
+            raise exc
+        finally:
+            cur.close()
+            conn.close()
+
+        counts['files'] = self._delete_user_files(user_id)
+        counts['sessions'] = self._revoke_user_sessions(user_id)
+        return {
+            'success': True,
+            'message': 'Kullanıcı ve bağlı verileri silindi',
+            'user': user,
+            'data': {'user': user, 'deleted': counts},
+        }
+
+    def _upload_root(self) -> Path:
+        """uploads.py ile aynı dizin çözümlemesi."""
+        configured = str(self._config.get('upload_dir', 'uploads') or 'uploads')
+        base = Path(configured)
+        if not base.is_absolute():
+            base = Path(__file__).resolve().parent.parent / base
+        return base
+
+    def _delete_user_files(self, user_id: int) -> int:
+        """Kullanıcının dosya dizinini siler; silinen dosya sayısını döndürür."""
+        user_dir = self._upload_root() / str(user_id)
+        removed = 0
+        try:
+            if user_dir.is_dir() and not user_dir.is_symlink():
+                removed = sum(1 for item in user_dir.rglob('*') if item.is_file())
+                shutil.rmtree(user_dir)
+        except OSError as exc:
+            print(f"⚠️ Kullanıcı dosyaları silinemedi ({user_dir}): {exc}")
+        return removed
+
+    def _revoke_user_sessions(self, user_id: int) -> int:
+        """Redis'teki açık oturumları iptal eder."""
+        if not self._redis:
+            return 0
+        revoked = 0
+        try:
+            prefix = f"{int(user_id)}:"
+            for key in self._redis.scan_iter(match="session:*"):
+                value = self._redis.get(key)
+                if isinstance(value, str) and value.startswith(prefix):
+                    revoked += int(self._redis.delete(key) or 0)
+        except Exception as exc:
+            print(f"⚠️ Kullanıcı oturumları iptal edilemedi (#{user_id}): {exc}")
+        return revoked
 
     def _shape_user(self, row) -> Dict[str, Any]:
         """users satırını API yanıtına çevirir (şifre hash'i dahil edilmez)."""

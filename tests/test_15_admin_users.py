@@ -1,6 +1,8 @@
 """15 parçası: admin kullanıcı oluşturma ve aktiflik yönetimi."""
 
+import shutil
 import uuid
+from pathlib import Path
 
 import psycopg2
 
@@ -203,3 +205,107 @@ def test_admin_user_create_requires_token(client):
     assert client.patch(
         "/admin/api/users/1", json={"is_active": False}
     ).status_code == 401
+
+
+def _db_connect(cfg):
+    return psycopg2.connect(
+        host=cfg.get("db_host"),
+        port=int(cfg.get("db_port", "5432")),
+        dbname=cfg.get("db_name"),
+        user=cfg.get("db_user"),
+        password=cfg.get("db_password", ""),
+    )
+
+
+def test_admin_deletes_user_with_all_related_data(client, admin_headers, cfg, fake_llm):
+    """Kullanıcı silinince metrik, dosya, sohbet, hatırlatma ve RAG verileri gider."""
+    email = _email("qa_admin_delete")
+    created = client.post("/admin/api/users", headers=admin_headers, json={
+        "email": email, "password": "DeleteMe123!",
+        "full_name": "Silinecek Hasta", "role": "patient",
+    })
+    assert created.status_code == 201, created.text
+    user_id = created.json()["data"]["user_id"]
+
+    login = client.post("/api/auth/login", json={
+        "email": email, "password": "DeleteMe123!",
+    })
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": "Bearer " + login.json()["token"]}
+
+    source = "qa_admin_delete_" + uuid.uuid4().hex[:8]
+    upload_root = Path(str(cfg.get("upload_dir", "uploads") or "uploads"))
+    if not upload_root.is_absolute():
+        upload_root = Path(__file__).resolve().parent.parent / upload_root
+    user_dir = upload_root / str(user_id)
+
+    try:
+        assert client.post("/api/user/metrics", headers=headers, json={
+            "name": "weight", "value": 72.5,
+        }).status_code == 201
+        assert client.post("/api/reminders", headers=headers, json={
+            "type": "medication", "title": "Silinecek ilaç",
+            "due_date": "2030-01-01T09:00:00",
+        }).status_code == 201
+        uploaded = client.post("/api/uploads", headers=headers, files={
+            "file": ("silinecek.txt", b"silinecek dosya", "text/plain"),
+        })
+        assert uploaded.status_code == 200, uploaded.text
+        assert client.post("/api/rag/ingest", headers=headers, json={
+            "source": source, "text": "Silinecek RAG metni " + source,
+        }).status_code == 200
+        assert client.post("/api/chat", headers=headers, json={
+            "message": "Merhaba, bu sohbet silinecek.",
+        }).status_code == 200
+        assert user_dir.is_dir()
+
+        deleted = client.delete(f"/admin/api/users/{user_id}", headers=admin_headers)
+        assert deleted.status_code == 200, deleted.text
+        counts = deleted.json()["data"]["deleted"]
+        assert counts["uploads"] == 1
+        assert counts["rag_documents"] >= 1
+        assert counts["files"] == 1
+        assert not user_dir.exists(), "Kullanıcı dosya dizini silinmeliydi"
+
+        conn = _db_connect(cfg)
+        try:
+            with conn.cursor() as cur:
+                for table in (
+                    "users", "health_metrics", "user_uploads",
+                    "rag_documents", "conversations", "reminders",
+                    "notification_preferences",
+                ):
+                    cur.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id = %s", (user_id,))
+                    assert int(cur.fetchone()[0] or 0) == 0, table
+        finally:
+            conn.close()
+
+        # Silinen kullanıcının token'ı artık geçersiz.
+        assert client.get("/api/user/me", headers=headers).status_code == 401
+    finally:
+        _cleanup([user_id])
+        shutil.rmtree(user_dir, ignore_errors=True)
+        conn = _db_connect(cfg)
+        try:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM rag_documents WHERE source_type = %s", (source,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def test_admin_cannot_delete_self(client, admin_headers, cfg):
+    login = client.post("/admin/api/auth/login", json={
+        "email": "admin@medicalai.com",
+        "password": cfg.get("admin_default_password", "changeme123"),
+    })
+    assert login.status_code == 200
+    own_id = login.json()["user"]["user_id"]
+    response = client.delete(f"/admin/api/users/{own_id}", headers=admin_headers)
+    assert response.status_code == 400, response.text
+    assert "kendi hesab" in response.text.lower()
+
+
+def test_admin_delete_missing_user_and_auth(client, admin_headers):
+    assert client.delete("/admin/api/users/99999999", headers=admin_headers).status_code == 400
+    assert client.delete("/admin/api/users/1").status_code == 401

@@ -5,7 +5,7 @@ görsel/PDF metin çıkarma ve sağlık metriği yönetimi sunan uygulama.
 
 ## Özellikler
 
-- **Admin paneli:** kullanıcı oluşturma/aktiflik, sistem config, LLM ayarları,
+- **Admin paneli:** kullanıcı oluşturma/düzenleme/silme (bağlı verilerle), aktiflik, sistem config, LLM ayarları,
   sağlık metrikleri, public RAG bilgi tabanı ve araştırma/içerik yönetimi.
 - **Hasta paneli:** dashboard, ölçüm tarihli metrikler, arama/filtre/çoklu silme,
   dosya yükleme ve önizleme, hatırlatmalar, profil ve kişisel RAG.
