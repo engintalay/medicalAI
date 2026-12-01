@@ -336,12 +336,21 @@ def main() -> int:
     )
 
     cur.execute("""
-        ALTER TABLE rag_documents
-        ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'rag_documents' AND column_name = 'is_public'
     """)
-    cur.execute("""
-        UPDATE rag_documents SET is_public = TRUE WHERE user_id IS NULL
-    """)
+    has_is_public = cur.fetchone() is not None
+    if not has_is_public:
+        # İlk geçiş: eski public kayıtlar (user_id NULL) ve ilaç prospektüsleri
+        # ortak kabul edilir; sonraki açılışlarda kullanıcı seçimleri korunur.
+        cur.execute("""
+            ALTER TABLE rag_documents
+            ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE
+        """)
+        cur.execute("""
+            UPDATE rag_documents SET is_public = TRUE
+            WHERE user_id IS NULL OR source_type ILIKE 'prospektus:%'
+        """)
     conn.commit()
     cur.execute(
         "SELECT table_name FROM information_schema.tables "

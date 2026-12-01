@@ -409,7 +409,7 @@ python -m pytest tests -q          # tüm sözleşme/regresyon testleri
 ## 6. Test
 
 - `tests/` altında parça başına test dosyaları ve ortak `conftest.py` (sahte OpenAI sunucusu).
-- Kabul/regresyon: 110 test (alias'lar, secret maskeleme, guardrail, CSV/PDF, RAG cache,
+- Kabul/regresyon: 111 test (alias'lar, secret maskeleme, guardrail, CSV/PDF, RAG cache,
   LLM anahtarının kaydedilmemesi, logout kara listesi, ekran rotaları, admin RAG CRUD,
   admin kullanıcı oluşturma ve aktiflik yönetimi, katı Jinja şablonuyla sohbet uyumu,
   LLM token/timeout ayarları, sohbet dosya ekleme ve otomatik ölçüm çıkarma,
@@ -439,7 +439,7 @@ API'lerin yanında kullanıcıya açık ekranlar da tamamlandı. Tüm sayfalar c
 | `/admin/health` | Kullanıcı metriklerini görüntüleme/**düzenleme**/ekleme/silme + **metrik tanımı kataloğu yönetimi ve isim düzenleme** |
 | `/admin/db-config` | PostgreSQL / Redis ayarları ve bağlantı testi |
 | `/admin/research` | Araştırma/içerik CRUD (kaydetme otomatik RAG yükler) |
-| `/admin/rag` | Public RAG: metin, **PDF/TXT yükleme**, ilaç URL’si içe aktarma, **içerik görüntüleme/düzenleme/yeniden indexleme**, ilaç arama/seçim, **çoklu seçim/toplu silme**, **public/private toggle** |
+| `/admin/rag` | Public RAG: metin, **PDF/TXT yükleme**, ilaç URL’si içe aktarma, **içerik görüntüleme/düzenleme/yeniden indexleme**, ilaç arama/seçim, **çoklu seçim/toplu silme**, **public/private toggle** (ilaç prospektüsleri her zaman ortak) |
 
 ### Hasta ekranları (`/patient/...`)
 | Adres | Ekran |
@@ -450,7 +450,7 @@ API'lerin yanında kullanıcıya açık ekranlar da tamamlandı. Tüm sayfalar c
 | `/patient/uploads` | Dosya yükleme (sürükle-bırak), **görsel/PDF önizleme**, kalıcı metin çıkarma sonuçları, çoklu seçim/toplu silme |
 | `/patient/reminders` | Hatırlatma CRUD ve bildirim tercihleri |
 | `/patient/profile` | Hasta profilini görüntüleme/güncelleme |
-| `/patient/rag` | Kişisel bilgi tabanına metin, **PDF/TXT**, ilaç URL’si veya arama/seçim ekleme; **kaynak listesi ve public/private toggle** |
+| `/patient/rag` | Kişisel bilgi tabanına metin, **PDF/TXT**, ilaç URL’si veya arama/seçim ekleme; **kaynak listesi ve public/private toggle**; ilaç prospektüsleri ortak kalır |
 
 ### Admin kullanıcı oluşturma kuralları
 - `POST /admin/api/users` yalnızca admin JWT'siyle çağrılabilir; `role=admin|patient`.

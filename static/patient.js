@@ -2193,23 +2193,26 @@
         const body = document.getElementById('patientRagTableBody');
         if (!body) return;
         const rows = state.ragSources.length ? state.ragSources.map(function (item) {
+            const shared = item.source.indexOf('prospektus:') === 0;
             return '<tr>' +
                 '<td><span class="mono">' + esc(item.source) + '</span></td>' +
                 '<td>' + formatNumber(item.chunks) + '</td>' +
-                '<td>' + (item.is_public
-                    ? '<span class="badge badge-success">Public</span>'
-                    : '<span class="badge badge-warning">Özel</span>') + '</td>' +
+                '<td>' + (shared
+                    ? '<span class="badge badge-success">Ortak</span>'
+                    : (item.is_public
+                        ? '<span class="badge badge-success">Public</span>'
+                        : '<span class="badge badge-warning">Özel</span>')) + '</td>' +
                 '<td class="actions-cell">' +
+                (shared ? '' :
                 '<button type="button" class="btn btn-secondary btn-sm" data-rag-source-toggle="' + esc(item.source) + '" ' +
                 'data-public="' + (item.is_public ? 'false' : 'true') + '">' +
-                (item.is_public ? 'Özelleştir' : 'Public yap') + '</button>' +
+                (item.is_public ? 'Özelleştir' : 'Public yap') + '</button>') +
                 (item.owned ? '<button type="button" class="btn btn-danger btn-sm" data-rag-source-delete="' + esc(item.source) + '">Sil</button>' : '') +
                 '</td></tr>';
         }).join('') : '<tr><td colspan="4" class="empty">Henüz kişisel RAG kaynağınız yok.</td></tr>';
         body.innerHTML = rows;
         const count = document.getElementById('patientRagCount');
         if (count) count.textContent = formatNumber(state.ragSources.length) + ' kaynak';
-    }
     }
 
     async function ingestPatientRag(form) {

@@ -110,3 +110,42 @@ def test_rag_source_list_and_delete(client, patient_headers, patient):
         assert all(item["source"] != source for item in listed)
     finally:
         _cleanup(get_config_loader(), source, patient["user_id"])
+
+
+def test_prospectus_source_is_always_shared(client, patient_headers, admin_headers, patient):
+    """İlaç prospektüsleri sahibi kim olursa olsun public kalır."""
+    other_email = "qa_" + uuid.uuid4().hex[:10] + "@example.com"
+    other = client.post("/api/auth/register", json={
+        "email": other_email, "password": "Patient123!", "full_name": "Diger Hasta",
+    })
+    other_id = other.json()["user"]["user_id"]
+    source = "prospektus:qa-" + uuid.uuid4().hex[:8]
+    try:
+        created = client.post("/api/rag/ingest", headers=patient_headers, json={
+            "source": source, "text": "Prospektüs metni " + source,
+        })
+        assert created.status_code == 200, created.text
+
+        # Sahibi özelleştiremez; admin de public'ten çıkaramaz.
+        blocked = client.patch(f"/api/rag/documents/{source}", headers=patient_headers,
+                               json={"is_public": False})
+        assert blocked.status_code == 400, blocked.text
+        blocked = client.patch(f"/admin/api/rag/documents/{source}", headers=admin_headers,
+                               json={"is_public": False})
+        assert blocked.status_code == 400, blocked.text
+
+        # Başka kullanıcının listesinde ve aramasında görünür.
+        conn = get_config_loader().connect_db()
+        try:
+            assert any(item["source"] == source for item in rag.search(conn, other_id, source))
+        finally:
+            conn.close()
+    finally:
+        _cleanup(get_config_loader(), source, patient["user_id"])
+        conn = get_config_loader().connect_db()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM users WHERE user_id=%s", (other_id,))
+            conn.commit()
+        finally:
+            conn.close()

@@ -4,23 +4,33 @@ import uuid
 from pathlib import Path
 
 from app import app
+from services import rag
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_endpoints_aliases_active(client, patient_headers):
+def test_endpoints_aliases_active(client, patient_headers, patient, cfg):
     """Alias'lar yalnızca tanımda değil, canlı çağrıda da çalışır."""
-    assert client.get("/api/user/profile", headers=patient_headers).status_code == 200
-    assert client.get("/api/reminders", headers=patient_headers).status_code == 200
-    assert client.get("/api/notifications", headers=patient_headers).status_code == 200
-    assert client.post(
-        "/api/rag/add-document", headers=patient_headers,
-        json={"source": "alias:" + uuid.uuid4().hex[:6], "text": "Alias testi. " * 20},
-    ).status_code == 200
-    assert client.post(
-        "/api/upload", headers=patient_headers,
-        files={"file": ("alias.txt", b"alias", "text/plain")},
-    ).status_code == 200
+    source = "alias:" + uuid.uuid4().hex[:6]
+    try:
+        assert client.get("/api/user/profile", headers=patient_headers).status_code == 200
+        assert client.get("/api/reminders", headers=patient_headers).status_code == 200
+        assert client.get("/api/notifications", headers=patient_headers).status_code == 200
+        assert client.post(
+            "/api/rag/add-document", headers=patient_headers,
+            json={"source": source, "text": "Alias testi. " * 20},
+        ).status_code == 200
+        assert client.post(
+            "/api/upload", headers=patient_headers,
+            files={"file": ("alias.txt", b"alias", "text/plain")},
+        ).status_code == 200
+    finally:
+        conn = cfg.connect_db()
+        try:
+            rag.delete_source(conn, source, patient["user_id"])
+            conn.commit()
+        finally:
+            conn.close()
 
 
 def test_openapi_and_docs(client):

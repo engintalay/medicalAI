@@ -13,6 +13,16 @@ _config = get_config_loader()
 
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
+# İlaç prospektüsleri ortak bilgidir: sahibi kim olursa olsun tüm
+# kullanıcıların sohbetine kaynak olabilmelidir.
+SHARED_SOURCE_PREFIXES = ("prospektus:",)
+
+
+def is_shared_source(source: str) -> bool:
+    """Kaynak adı ortak (public) kabul edilen bir türde mi?"""
+    name = (source or "").strip().lower()
+    return any(name.startswith(prefix) for prefix in SHARED_SOURCE_PREFIXES)
+
 _model = None
 _model_name = None
 _model_lock = threading.Lock()
@@ -135,7 +145,7 @@ def ingest(
     source = (source or "").strip()
     if not source:
         raise ValueError("source boş olamaz")
-    if user_id is None:
+    if user_id is None or is_shared_source(source):
         is_public = True
     chunks = chunk_text(text, chunk_size, overlap)
     if not chunks:

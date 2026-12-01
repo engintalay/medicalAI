@@ -2462,9 +2462,12 @@
         state.ragSources = items;
         state.ragSelected = new Set();
         const rows = items.length ? items.map(function (item) {
-            const status = item.is_public
-                ? '<span class="badge badge-success">Public</span>'
-                : '<span class="badge badge-warning">Özel</span>';
+            const status = item.source.indexOf('prospektus:') === 0
+                ? '<span class="badge badge-success">Ortak</span>'
+                : (item.is_public
+                    ? '<span class="badge badge-success">Public</span>'
+                    : '<span class="badge badge-warning">Özel</span>');
+            const shared = item.source.indexOf('prospektus:') === 0;
             return '<tr>' +
                 '<td><input type="checkbox" data-rag-select="' + esc(item.source) + '"' +
                 (state.ragSelected.has(item.source) ? ' checked' : '') + ' aria-label="RAG kaynağını seç"></td>' +
@@ -2474,9 +2477,10 @@
                 '<td>' + formatDateTime(item.created_at) + '</td>' +
                 '<td class="actions-cell">' +
                 '<button type="button" class="btn btn-secondary btn-sm" data-rag-edit="' + esc(item.source) + '">Düzenle</button>' +
+                (shared ? '' :
                 '<button type="button" class="btn btn-secondary btn-sm" data-rag-public-toggle="' + esc(item.source) + '" ' +
                 'data-public="' + (item.is_public ? 'false' : 'true') + '">' +
-                (item.is_public ? 'Özelleştir' : 'Public yap') + '</button>' +
+                (item.is_public ? 'Özelleştir' : 'Public yap') + '</button>') +
                 '<button type="button" class="btn btn-danger btn-sm" data-rag-delete="' + esc(item.source) + '">Sil</button></td>' +
                 '</tr>';
         }).join('') : '<tr><td colspan="6" class="empty">Henüz RAG içeriği yok.</td></tr>';

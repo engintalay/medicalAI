@@ -286,6 +286,11 @@ async def rag_set_public(source: str, body: dict, user: dict = Depends(require_p
     is_public = body.get("is_public")
     if not isinstance(is_public, bool):
         return JSONResponse(status_code=400, content={"success": False, "error": "is_public boolean olmalı"})
+    if rag.is_shared_source(source) and not is_public:
+        return JSONResponse(status_code=400, content={
+            "success": False,
+            "error": "İlaç prospektüsleri ortak bilgidir; public kalmalıdır.",
+        })
     user_id = int(user["user_id"])
     try:
         updated = await asyncio.to_thread(_set_public_sync, source, user_id, is_public, False)
@@ -532,6 +537,11 @@ async def admin_rag_set_public(source: str, body: dict, request: Request):
     is_public = body.get("is_public")
     if not isinstance(is_public, bool):
         return JSONResponse(status_code=400, content={"success": False, "error": "is_public boolean olmalı"})
+    if rag.is_shared_source(source) and not is_public:
+        return JSONResponse(status_code=400, content={
+            "success": False,
+            "error": "İlaç prospektüsleri ortak bilgidir; public kalmalıdır.",
+        })
     try:
         updated = await asyncio.to_thread(_set_public_sync, source, None, is_public, True)
     except Exception as exc:
