@@ -126,14 +126,17 @@ def ingest(
     chunk_size: int = 800,
     overlap: int = 100,
     metadata: Optional[dict] = None,
+    is_public: bool = False,
 ) -> dict:
     """Aynı source için eski parçaları siler, yeni parçaları yazar.
 
-    Commit caller'a aittir; embedding hatasında hiçbir DB yazısı yapılmaz.
+    user_id=None (admin/public) kayıtları varsayılan public olur.
     """
     source = (source or "").strip()
     if not source:
         raise ValueError("source boş olamaz")
+    if user_id is None:
+        is_public = True
     chunks = chunk_text(text, chunk_size, overlap)
     if not chunks:
         raise ValueError("Metin boş")
@@ -143,6 +146,7 @@ def ingest(
     payloads = [vector_payload(vec) for vec in vectors]
     used_model = _model_name or model_name()
     meta_base = dict(metadata or {})
+    meta_base["is_public"] = bool(is_public)
 
     with conn.cursor() as cur:
         cur.execute(
@@ -156,10 +160,10 @@ def ingest(
             cur.execute(
                 """
                 INSERT INTO rag_documents
-                    (user_id, source_type, content, content_vector, metadata)
-                VALUES (%s, %s, %s, %s::jsonb, %s::jsonb)
+                    (user_id, source_type, content, content_vector, metadata, is_public)
+                VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s)
                 """,
-                (user_id, source, content, payload, json.dumps(meta)),
+                (user_id, source, content, payload, json.dumps(meta), bool(is_public)),
             )
     return {
         "chunks": len(chunks),
@@ -174,10 +178,11 @@ def search(
     query: str,
     top_k: int = 5,
     threshold: float = 0.25,
+    include_public: bool = True,
 ) -> List[dict]:
-    """Kullanıcının özel + public parçalarında arama yapar.
+    """Kullanıcının özel + (varsayılan) public parçalarında arama yapar.
 
-    Public kayıtlar user_id=NULL ile saklanır ve herkese açıktır (13 parçası).
+    Public kayıtlar yalnızca is_public=TRUE ise dahil edilir.
     """
     query = (query or "").strip()
     if not query:
@@ -185,27 +190,39 @@ def search(
     qvec = embed_texts([query])[0]
 
     with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT doc_id, source_type, content, content_vector, metadata
-            FROM rag_documents
-            WHERE user_id = %s OR user_id IS NULL
-            """,
-            (int(user_id),),
-        )
+        if include_public:
+            cur.execute(
+                """
+                SELECT doc_id, source_type, content, content_vector, metadata, is_public
+                FROM rag_documents
+                WHERE user_id = %s OR is_public = TRUE
+                """,
+                (int(user_id),),
+            )
+        else:
+            cur.execute(
+                """
+                SELECT doc_id, source_type, content, content_vector, metadata, is_public
+                FROM rag_documents
+                WHERE user_id = %s
+                """,
+                (int(user_id),),
+            )
         rows = cur.fetchall()
 
     results = []
-    for doc_id, source, content, raw_vec, meta in rows:
+    for doc_id, source, content, raw_vec, meta, is_public in rows:
         score = _score(qvec, vector_values(raw_vec))
         if score < threshold:
             continue
+        metadata = meta if isinstance(meta, dict) else {}
         results.append({
             "id": doc_id,
             "source": source,
             "content": content,
             "score": round(score, 4),
-            "metadata": meta if isinstance(meta, dict) else {},
+            "metadata": metadata,
+            "is_public": bool(is_public),
         })
     results.sort(key=lambda item: item["score"], reverse=True)
     try:

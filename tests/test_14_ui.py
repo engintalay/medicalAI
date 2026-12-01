@@ -49,7 +49,8 @@ def test_admin_rag_ingest_list_delete(client, admin_headers):
         assert listed.status_code == 200, listed.text
         match = [row for row in listed.json()["data"] if row["source"] == source]
         assert len(match) == 1
-        assert match[0]["public_chunks"] == match[0]["chunks"]
+        assert match[0]["chunks"] >= 1
+        assert match[0]["is_public"] is True
     finally:
         client.delete("/admin/api/rag/documents/" + source, headers=admin_headers)
 

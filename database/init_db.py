@@ -153,6 +153,7 @@ def main() -> int:
             content TEXT NOT NULL,
             content_vector {vector_type},
             metadata JSONB,
+            is_public BOOLEAN NOT NULL DEFAULT FALSE,
             created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
         );
@@ -334,9 +335,14 @@ def main() -> int:
         (admin_email, admin_hash, "Sistem Yöneticisi"),
     )
 
+    cur.execute("""
+        ALTER TABLE rag_documents
+        ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE
+    """)
+    cur.execute("""
+        UPDATE rag_documents SET is_public = TRUE WHERE user_id IS NULL
+    """)
     conn.commit()
-
-    # --- Özet ---
     cur.execute(
         "SELECT table_name FROM information_schema.tables "
         "WHERE table_schema='public' ORDER BY table_name;"

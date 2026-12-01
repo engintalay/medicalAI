@@ -81,7 +81,7 @@ def _ingest(body: IngestRequest, user_id: int) -> JSONResponse:
             conn.close()
 
 
-def _ingest_text_sync(source: str, text: str, user_id, metadata: dict) -> dict:
+def _ingest_text_sync(source: str, text: str, user_id, metadata: dict, is_public: bool = False) -> dict:
     source = (source or "").strip()
     if not source:
         raise ValueError("Kaynak adı boş olamaz")
@@ -93,6 +93,7 @@ def _ingest_text_sync(source: str, text: str, user_id, metadata: dict) -> dict:
         result = rag.ingest(
             conn, user_id, source, text,
             chunk_size=800, overlap=100, metadata=metadata,
+            is_public=is_public or user_id is None,
         )
         conn.commit()
         return result
@@ -126,6 +127,7 @@ def _upload_and_ingest_sync(source, filename, data, mime, user_id):
         result = _ingest_text_sync(
             source, extracted["text"], user_id,
             {"filename": filename or "dosya", "scope": "public" if user_id is None else "user"},
+            is_public=user_id is None,
         )
         return JSONResponse(status_code=200, content={"success": True, "data": {
             **result,
@@ -153,6 +155,7 @@ def _import_url_sync(source, url, user_id):
             source, text, user_id,
             {"url": page["url"], "title": page["title"],
              "scope": "public" if user_id is None else "user"},
+            is_public=user_id is None,
         )
         return JSONResponse(status_code=200, content={"success": True, "data": {
             **result, "title": page["title"], "url": page["url"],
@@ -168,6 +171,33 @@ def _import_url_sync(source, url, user_id):
         })
 
 
+def _set_public_sync(source: str, user_id: int | None, is_public: bool, allow_admin: bool) -> int:
+    conn = None
+    try:
+        conn = _config.connect_db()
+        with conn.cursor() as cur:
+            if allow_admin:
+                cur.execute(
+                    "UPDATE rag_documents SET is_public = %s WHERE source_type = %s",
+                    (is_public, source),
+                )
+            else:
+                cur.execute(
+                    "UPDATE rag_documents SET is_public = %s WHERE source_type = %s AND user_id = %s",
+                    (is_public, source, user_id),
+                )
+            updated = cur.rowcount
+        conn.commit()
+        return updated
+    except Exception:
+        if conn:
+            conn.rollback()
+        raise
+    finally:
+        if conn:
+            conn.close()
+
+
 def _public_source_detail_sync(source: str):
     conn = None
     try:
@@ -175,7 +205,7 @@ def _public_source_detail_sync(source: str):
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT doc_id, content, metadata, created_at FROM rag_documents "
-                "WHERE source_type = %s AND user_id IS NULL ORDER BY doc_id",
+                "WHERE source_type = %s AND is_public = TRUE ORDER BY doc_id",
                 (source,),
             )
             rows = cur.fetchall()
@@ -211,6 +241,94 @@ def _replace_public_source_sync(source: str, content: str, metadata: dict | None
         return JSONResponse(status_code=500, content={
             "success": False, "error": "Yeniden indexleme başarısız: " + str(exc)[:160]
         })
+
+
+@router.get("/api/rag/documents", summary="RAG Kaynak Listesi")
+async def rag_list_documents(user: dict = Depends(require_patient)):
+    user_id = int(user["user_id"])
+    conn = None
+    try:
+        conn = _config.connect_db()
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT source_type, user_id, is_public, COUNT(*) AS chunks,
+                       MIN(created_at) AS created_at, MAX(updated_at) AS updated_at
+                FROM rag_documents
+                WHERE user_id = %s OR is_public = TRUE
+                GROUP BY source_type, user_id, is_public
+                ORDER BY source_type
+                """,
+                (user_id,),
+            )
+            rows = cur.fetchall()
+        return JSONResponse(status_code=200, content={"success": True, "data": [
+            {
+                "source": r[0],
+                "owner_user_id": r[1],
+                "is_public": bool(r[2]),
+                "owned": r[1] == user_id,
+                "chunks": int(r[3] or 0),
+                "created_at": r[4],
+                "updated_at": r[5],
+            }
+            for r in rows
+        ]})
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"success": False, "error": str(exc)[:160]})
+    finally:
+        if conn:
+            conn.close()
+
+
+@router.patch("/api/rag/documents/{source}", summary="RAG Kaynağını Public/Private Yap")
+async def rag_set_public(source: str, body: dict, user: dict = Depends(require_patient)):
+    is_public = body.get("is_public")
+    if not isinstance(is_public, bool):
+        return JSONResponse(status_code=400, content={"success": False, "error": "is_public boolean olmalı"})
+    user_id = int(user["user_id"])
+    try:
+        updated = await asyncio.to_thread(_set_public_sync, source, user_id, is_public, False)
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"success": False, "error": str(exc)[:160]})
+    if updated == 0:
+        return JSONResponse(status_code=404, content={"success": False, "error": "Kaynağa erişim yok veya kaynak bulunamadı."})
+    return JSONResponse(status_code=200, content={"success": True, "data": {"source": source, "is_public": is_public, "updated": updated}})
+
+
+def _delete_source_sync(source: str, user_id: int) -> int:
+    conn = None
+    try:
+        conn = _config.connect_db()
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM rag_documents WHERE source_type = %s AND user_id = %s",
+                (source, user_id),
+            )
+            deleted = cur.rowcount
+        conn.commit()
+        return deleted
+    except Exception:
+        if conn:
+            conn.rollback()
+        raise
+    finally:
+        if conn:
+            conn.close()
+
+
+@router.delete("/api/rag/documents/{source}", summary="Kişisel RAG Kaynağını Sil")
+async def rag_delete_source(source: str, user: dict = Depends(require_patient)):
+    user_id = int(user["user_id"])
+    try:
+        deleted = await asyncio.to_thread(_delete_source_sync, source, user_id)
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"success": False, "error": str(exc)[:160]})
+    if deleted == 0:
+        return JSONResponse(status_code=404, content={
+            "success": False, "error": "Kaynak bulunamadı veya size ait değil."
+        })
+    return JSONResponse(status_code=200, content={"success": True, "deleted": deleted})
 
 
 @router.post("/api/rag/ingest", summary="RAG İçerik Ekle")
@@ -290,14 +408,10 @@ async def admin_list_rag_documents(request: Request):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT source_type,
-                       COUNT(*) AS chunks,
-                       COUNT(*) FILTER (WHERE user_id IS NULL) AS public_chunks,
-                       MIN(created_at) AS created_at,
-                       MAX(updated_at) AS updated_at
+                SELECT source_type, user_id, is_public, COUNT(*) AS chunks,
+                       MIN(created_at) AS created_at, MAX(updated_at) AS updated_at
                 FROM rag_documents
-                WHERE user_id IS NULL
-                GROUP BY source_type
+                GROUP BY source_type, user_id, is_public
                 ORDER BY source_type
                 """
             )
@@ -305,10 +419,12 @@ async def admin_list_rag_documents(request: Request):
         return JSONResponse(status_code=200, content={"success": True, "data": [
             {
                 "source": r[0],
-                "chunks": int(r[1] or 0),
-                "public_chunks": int(r[2] or 0),
-                "created_at": r[3],
-                "updated_at": r[4],
+                "owner_user_id": r[1],
+                "is_public": bool(r[2]),
+                "owned": False,
+                "chunks": int(r[3] or 0),
+                "created_at": r[4],
+                "updated_at": r[5],
             }
             for r in rows
         ]})
@@ -406,6 +522,25 @@ async def admin_rag_reindex(source: str, request: Request):
     return await asyncio.to_thread(
         _replace_public_source_sync, source, detail["text"], detail.get("metadata")
     )
+
+
+@router.patch("/admin/api/rag/documents/{source}", summary="Admin RAG Kaynağını Public/Private Yap")
+async def admin_rag_set_public(source: str, body: dict, request: Request):
+    _, error = _admin_from_request(request)
+    if error:
+        return error
+    is_public = body.get("is_public")
+    if not isinstance(is_public, bool):
+        return JSONResponse(status_code=400, content={"success": False, "error": "is_public boolean olmalı"})
+    try:
+        updated = await asyncio.to_thread(_set_public_sync, source, None, is_public, True)
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"success": False, "error": str(exc)[:160]})
+    if updated == 0:
+        return JSONResponse(status_code=404, content={"success": False, "error": "RAG kaynağı bulunamadı."})
+    return JSONResponse(status_code=200, content={"success": True, "data": {
+        "source": source, "is_public": is_public, "updated": updated
+    }})
 
 
 @router.delete("/admin/api/rag/documents/{source}", summary="Admin RAG Kaynağını Sil")

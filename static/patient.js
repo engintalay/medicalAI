@@ -29,6 +29,7 @@
             definitions: []
         },
         uploads: { items: [], selected: new Set(), previews: {} },
+        ragSources: [],
         toastTimer: null
     };
 
@@ -446,6 +447,21 @@
             const chatRemoveAttachment = event.target.closest('#chatRemoveAttachment');
             if (chatRemoveAttachment) {
                 clearChatAttachment();
+                return;
+            }
+
+            const ragSourceToggle = event.target.closest('[data-rag-source-toggle]');
+            if (ragSourceToggle) {
+                togglePatientRagSource(
+                    ragSourceToggle.getAttribute('data-rag-source-toggle'),
+                    ragSourceToggle.getAttribute('data-public') === 'true'
+                );
+                return;
+            }
+
+            const ragSourceDelete = event.target.closest('[data-rag-source-delete]');
+            if (ragSourceDelete) {
+                deletePatientRagSource(ragSourceDelete.getAttribute('data-rag-source-delete'));
                 return;
             }
 
@@ -2160,7 +2176,40 @@
             '<input class="input" id="patientDrugQuery" name="q" required placeholder="Örn. Majezik"></div>' +
             '<div class="form-actions"><button type="submit" class="btn btn-secondary">Ara</button></div>' +
             '<div id="patientDrugResults" class="status-list" style="margin-top:14px"></div></form>' +
-            '</div>';
+            '</div>' +
+            '<div id="ragResult"></div>' +
+            '<div class="section-head"><div class="section-title">Kaynaklarım</div>' +
+            '<span class="hint" id="patientRagCount"></span></div>' +
+            '<div class="table-wrap"><table class="table"><thead><tr>' +
+            '<th>Kaynak</th><th>Parça</th><th>Durum</th><th></th>' +
+            '</tr></thead><tbody id="patientRagTableBody">' +
+            '<tr><td colspan="4" class="empty">Yükleniyor...</td></tr></tbody></table></div>';
+        await loadPatientRagSources();
+    }
+
+    async function loadPatientRagSources() {
+        const response = await api('/api/rag/documents');
+        state.ragSources = response.data || [];
+        const body = document.getElementById('patientRagTableBody');
+        if (!body) return;
+        const rows = state.ragSources.length ? state.ragSources.map(function (item) {
+            return '<tr>' +
+                '<td><span class="mono">' + esc(item.source) + '</span></td>' +
+                '<td>' + formatNumber(item.chunks) + '</td>' +
+                '<td>' + (item.is_public
+                    ? '<span class="badge badge-success">Public</span>'
+                    : '<span class="badge badge-warning">Özel</span>') + '</td>' +
+                '<td class="actions-cell">' +
+                '<button type="button" class="btn btn-secondary btn-sm" data-rag-source-toggle="' + esc(item.source) + '" ' +
+                'data-public="' + (item.is_public ? 'false' : 'true') + '">' +
+                (item.is_public ? 'Özelleştir' : 'Public yap') + '</button>' +
+                (item.owned ? '<button type="button" class="btn btn-danger btn-sm" data-rag-source-delete="' + esc(item.source) + '">Sil</button>' : '') +
+                '</td></tr>';
+        }).join('') : '<tr><td colspan="4" class="empty">Henüz kişisel RAG kaynağınız yok.</td></tr>';
+        body.innerHTML = rows;
+        const count = document.getElementById('patientRagCount');
+        if (count) count.textContent = formatNumber(state.ragSources.length) + ' kaynak';
+    }
     }
 
     async function ingestPatientRag(form) {
@@ -2187,6 +2236,33 @@
             showToast(error.message, 'error');
         } finally {
             if (button) button.disabled = false;
+        }
+    }
+
+    async function togglePatientRagSource(source, isPublic) {
+        try {
+            await api('/rag/documents/' + encodeURIComponent(source), {
+                method: 'PATCH', body: { is_public: isPublic }
+            });
+            showToast(isPublic ? 'Kaynak public yapıldı.' : 'Kaynak özelleştirildi.', 'success');
+            await loadPatientRagSources();
+        } catch (error) {
+            if (error instanceof AuthError) return;
+            showToast(error.message, 'error');
+        }
+    }
+
+    async function deletePatientRagSource(source) {
+        if (!await MedicalDialog.confirm('Bu RAG kaynağı ve tüm parçaları silinsin mi?', {
+            title: 'RAG kaynağını sil', confirmText: 'Sil', cancelText: 'Vazgeç'
+        })) return;
+        try {
+            await api('/rag/documents/' + encodeURIComponent(source), { method: 'DELETE' });
+            showToast('RAG kaynağı silindi.', 'success');
+            await loadPatientRagSources();
+        } catch (error) {
+            if (error instanceof AuthError) return;
+            showToast(error.message, 'error');
         }
     }
 

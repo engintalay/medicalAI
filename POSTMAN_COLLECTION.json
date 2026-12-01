@@ -2504,6 +2504,71 @@
         }
       },
       "response": []
+    },
+    {
+      "name": "PATCH /admin/api/rag/documents/:source",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{Admin: RAG kaynağı public/private yap}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/admin/api/rag/documents/:source",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "admin",
+            "api",
+            "rag",
+            "documents",
+            ":source"
+          ]
+        },
+        "description": {
+          "is_public": true
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "PATCH /api/rag/documents/:source",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{Hasta: kendi RAG kaynağını public/private yap}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/rag/documents/:source",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "rag",
+            "documents",
+            ":source"
+          ]
+        },
+        "description": {
+          "is_public": true
+        }
+      },
+      "response": []
     }
   ]
 }

@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS rag_documents (
     content TEXT NOT NULL, -- Orijinal metin içeriği
     content_vector VECTOR(1536) NOT NULL, -- Varsayılan olarak 1536 boyutlu kabul ediyoruz (En büyük)
     metadata JSONB, -- Ekstra metadata (kaynak URL, vb.)
+    is_public BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );

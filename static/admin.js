@@ -359,6 +359,15 @@
                 return;
             }
 
+            const ragPublicToggle = event.target.closest('[data-rag-public-toggle]');
+            if (ragPublicToggle) {
+                toggleRagPublic(
+                    ragPublicToggle.getAttribute('data-rag-public-toggle'),
+                    ragPublicToggle.getAttribute('data-public') === 'true'
+                );
+                return;
+            }
+
             const ragEditBtn = event.target.closest('[data-rag-edit]');
             if (ragEditBtn) {
                 openRagEditor(ragEditBtn.getAttribute('data-rag-edit'));
@@ -2453,17 +2462,22 @@
         state.ragSources = items;
         state.ragSelected = new Set();
         const rows = items.length ? items.map(function (item) {
+            const status = item.is_public
+                ? '<span class="badge badge-success">Public</span>'
+                : '<span class="badge badge-warning">Özel</span>';
             return '<tr>' +
                 '<td><input type="checkbox" data-rag-select="' + esc(item.source) + '"' +
                 (state.ragSelected.has(item.source) ? ' checked' : '') + ' aria-label="RAG kaynağını seç"></td>' +
                 '<td><span class="mono">' + esc(item.source) + '</span></td>' +
                 '<td>' + formatNumber(item.chunks) + '</td>' +
-                '<td>' + formatNumber(item.public_chunks) + '</td>' +
+                '<td>' + status + '</td>' +
                 '<td>' + formatDateTime(item.created_at) + '</td>' +
-                '<td class="actions-cell"><button type="button" class="btn btn-secondary btn-sm" ' +
-                'data-rag-edit="' + esc(item.source) + '">Düzenle</button>' +
-                '<button type="button" class="btn btn-danger btn-sm" ' +
-                'data-rag-delete="' + esc(item.source) + '">Sil</button></td>' +
+                '<td class="actions-cell">' +
+                '<button type="button" class="btn btn-secondary btn-sm" data-rag-edit="' + esc(item.source) + '">Düzenle</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" data-rag-public-toggle="' + esc(item.source) + '" ' +
+                'data-public="' + (item.is_public ? 'false' : 'true') + '">' +
+                (item.is_public ? 'Özelleştir' : 'Public yap') + '</button>' +
+                '<button type="button" class="btn btn-danger btn-sm" data-rag-delete="' + esc(item.source) + '">Sil</button></td>' +
                 '</tr>';
         }).join('') : '<tr><td colspan="6" class="empty">Henüz RAG içeriği yok.</td></tr>';
 
@@ -2524,7 +2538,7 @@
             '<button type="button" class="btn btn-danger btn-sm" id="deleteSelectedRagBtn" disabled>Seçilenleri sil (0)</button>' +
             '</div></div>' +
             '<div class="table-wrap"><table class="table"><thead><tr>' +
-            '<th></th><th>Kaynak</th><th>Parça</th><th>Public parça</th><th>Oluşturulma</th><th></th>' +
+            '<th></th><th>Kaynak</th><th>Parça</th><th>Durum</th><th>Oluşturulma</th><th></th>' +
             '</tr></thead><tbody>' + rows + '</tbody></table></div>';
     }
 
@@ -2617,6 +2631,19 @@
             });
             const info = response.data || {};
             showToast((title || 'İlaç') + ' eklendi · ' + formatNumber(info.chunks) + ' parça', 'success');
+            await navigate('/admin/rag', { push: false });
+        } catch (error) {
+            if (error instanceof AuthError) return;
+            showToast(error.message, 'error');
+        }
+    }
+
+    async function toggleRagPublic(source, isPublic) {
+        try {
+            await api('/rag/documents/' + encodeURIComponent(source), {
+                method: 'PATCH', body: { is_public: isPublic }
+            });
+            showToast(isPublic ? 'Kaynak public yapıldı.' : 'Kaynak özelleştirildi.', 'success');
             await navigate('/admin/rag', { push: false });
         } catch (error) {
             if (error instanceof AuthError) return;

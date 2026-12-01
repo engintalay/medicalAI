@@ -341,7 +341,8 @@ sudo systemctl status medical-ai
 - Hasta: `/api/auth/*`, `/api/user/me|profile|dashboard|export`, `/api/user/metric-definitions`,
   `/api/user/metrics` (GET filtreli, POST, PUT, DELETE),
   `/api/uploads`, `/api/upload`, `/api/uploads/{id}/file`, `/api/uploads/{id}/extract`, `/api/rag/ingest|add-document`, `/api/rag/upload`,
-  `/api/rag/import-url`, `/api/rag/drug-search`, `/api/chat` (opsiyonel dosya),
+  `/api/rag/import-url`, `/api/rag/drug-search`, `/api/rag/documents` (GET, PATCH public/private, DELETE),
+  `/api/chat` (opsiyonel dosya),
   `/api/conversations` (arama + arşiv durumu), `/api/conversations/{id}`,
   `/api/conversations/{id}/archive`, `/api/reminders`, `/api/notifications`,
   `/api/user/notification-preferences`, `/api/research` (admin token).
@@ -350,7 +351,8 @@ sudo systemctl status medical-ai
   `/admin/api/health/*`, `/admin/api/health/metric-definitions`, `/admin/api/research`, `/admin/api/rag/documents`,
   `/admin/api/rag/ingest`, `/admin/api/rag/upload`, `/admin/api/rag/import-url`,
   `/admin/api/rag/drug-search`, `/admin/api/rag/document-content`,
-  `/admin/api/rag/reindex`, `/admin/api/utils/secret/{key}`.
+  `/admin/api/rag/reindex`, `/admin/api/rag/documents/{source}` (PATCH public/private),
+  `/admin/api/utils/secret/{key}`.
 - Swagger: `/docs` · OpenAPI: `/openapi.json` · Postman: `POSTMAN_COLLECTION.json`.
 
 ## 4. Operasyon prosedürleri
@@ -407,7 +409,7 @@ python -m pytest tests -q          # tüm sözleşme/regresyon testleri
 ## 6. Test
 
 - `tests/` altında parça başına test dosyaları ve ortak `conftest.py` (sahte OpenAI sunucusu).
-- Kabul/regresyon: 105 test (alias'lar, secret maskeleme, guardrail, CSV/PDF, RAG cache,
+- Kabul/regresyon: 110 test (alias'lar, secret maskeleme, guardrail, CSV/PDF, RAG cache,
   LLM anahtarının kaydedilmemesi, logout kara listesi, ekran rotaları, admin RAG CRUD,
   admin kullanıcı oluşturma ve aktiflik yönetimi, katı Jinja şablonuyla sohbet uyumu,
   LLM token/timeout ayarları, sohbet dosya ekleme ve otomatik ölçüm çıkarma,
@@ -437,7 +439,7 @@ API'lerin yanında kullanıcıya açık ekranlar da tamamlandı. Tüm sayfalar c
 | `/admin/health` | Kullanıcı metriklerini görüntüleme/**düzenleme**/ekleme/silme + **metrik tanımı kataloğu yönetimi ve isim düzenleme** |
 | `/admin/db-config` | PostgreSQL / Redis ayarları ve bağlantı testi |
 | `/admin/research` | Araştırma/içerik CRUD (kaydetme otomatik RAG yükler) |
-| `/admin/rag` | Public RAG: metin, **PDF/TXT yükleme**, ilaç URL’si içe aktarma, **içerik görüntüleme/düzenleme/yeniden indexleme**, ilaç arama/seçim, **çoklu seçim/toplu silme** |
+| `/admin/rag` | Public RAG: metin, **PDF/TXT yükleme**, ilaç URL’si içe aktarma, **içerik görüntüleme/düzenleme/yeniden indexleme**, ilaç arama/seçim, **çoklu seçim/toplu silme**, **public/private toggle** |
 
 ### Hasta ekranları (`/patient/...`)
 | Adres | Ekran |
@@ -448,7 +450,7 @@ API'lerin yanında kullanıcıya açık ekranlar da tamamlandı. Tüm sayfalar c
 | `/patient/uploads` | Dosya yükleme (sürükle-bırak), **görsel/PDF önizleme**, kalıcı metin çıkarma sonuçları, çoklu seçim/toplu silme |
 | `/patient/reminders` | Hatırlatma CRUD ve bildirim tercihleri |
 | `/patient/profile` | Hasta profilini görüntüleme/güncelleme |
-| `/patient/rag` | Kişisel bilgi tabanına metin, **PDF/TXT**, ilaç URL’si veya arama/seçim ekleme |
+| `/patient/rag` | Kişisel bilgi tabanına metin, **PDF/TXT**, ilaç URL’si veya arama/seçim ekleme; **kaynak listesi ve public/private toggle** |
 
 ### Admin kullanıcı oluşturma kuralları
 - `POST /admin/api/users` yalnızca admin JWT'siyle çağrılabilir; `role=admin|patient`.
